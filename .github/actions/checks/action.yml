@@ -1,0 +1,43 @@
+name: checks
+description: Lint, format check, typecheck and test the given paths of the uv workspace.
+inputs:
+  paths:
+    description: Space-separated paths to check, e.g. "servers/caldav libs/core".
+    required: true
+  test-paths:
+    description: Space-separated paths to run pytest on. Defaults to `paths`.
+    required: false
+    default: ""
+  compose-file:
+    description: Optional docker compose file with the real Upstream Services the tests need.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v6
+      with:
+        enable-cache: true
+    - name: Sync workspace
+      shell: bash
+      run: uv sync --all-packages --frozen
+    - name: Lint
+      shell: bash
+      run: uv run ruff check ${{ inputs.paths }}
+    - name: Format
+      shell: bash
+      run: uv run ruff format --check ${{ inputs.paths }}
+    - name: Typecheck
+      shell: bash
+      run: uv run pyright ${{ inputs.paths }}
+    - name: Start Upstream Services
+      if: inputs.compose-file != '' && hashFiles(inputs.compose-file) != ''
+      shell: bash
+      run: docker compose -f "${{ inputs.compose-file }}" up -d --wait
+    - name: Test
+      shell: bash
+      run: uv run pytest ${{ inputs.test-paths != '' && inputs.test-paths || inputs.paths }}
+    - name: Stop Upstream Services
+      if: always() && inputs.compose-file != '' && hashFiles(inputs.compose-file) != ''
+      shell: bash
+      run: docker compose -f "${{ inputs.compose-file }}" down -v

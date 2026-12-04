@@ -1,0 +1,157 @@
+# Reusable pipeline for one MCP Server. Called by .github/workflows/<server>.yml.
+#
+#   pull_request -> checks (+ version guard when targeting `release`)
+#   push develop -> checks, Dev Build:  <version>-dev.<run>-<sha7>, dev        (no git tag)
+#   push release -> checks, guard, Release: <version>, latest, git tag <server>-v<version>, GitHub Release
+#   workflow_dispatch on release with force=true -> skips the guard, moves the tag, overwrites the image
+name: server pipeline
+
+on:
+  workflow_call:
+    inputs:
+      server:
+        description: Folder name under servers/.
+        required: true
+        type: string
+      force:
+        description: Re-publish a version that is already released.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/checks
+        with:
+          paths: servers/${{ inputs.server }} libs/core
+          test-paths: servers/${{ inputs.server }}
+          compose-file: servers/${{ inputs.server }}/compose.test.yml
+
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      package: ${{ steps.meta.outputs.package }}
+      version: ${{ steps.meta.outputs.version }}
+      git-tag: ${{ steps.meta.outputs.git_tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Read package metadata
+        id: meta
+        run: |
+          read -r package version < <(python3 - <<'PY'
+          import tomllib
+          with open("servers/${{ inputs.server }}/pyproject.toml", "rb") as f:
+              p = tomllib.load(f)["project"]
+          print(p["name"], p["version"])
+          PY
+          )
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "git_tag=${{ inputs.server }}-v$version" >> "$GITHUB_OUTPUT"
+      - name: Version guard
+        if: github.base_ref == 'release' || github.ref_name == 'release'
+        env:
+          TAG: ${{ steps.meta.outputs.git_tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "$TAG is not released yet."
+            exit 0
+          fi
+          if [ "$FORCE" = "true" ]; then
+            echo "::warning::$TAG is already released; force is set, it will be overwritten."
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            changed=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- "servers/${{ inputs.server }}" libs/core)
+            if [ -z "$changed" ]; then
+              echo "No changes to servers/${{ inputs.server }} or libs/core; nothing to release."
+              exit 0
+            fi
+          fi
+          echo "::error::$TAG is already released. Raise the version in servers/${{ inputs.server }}/pyproject.toml (and CHANGELOG.md), or run this workflow manually on 'release' with force."
+          exit 1
+
+  publish:
+    needs: [checks, version]
+    if: github.event_name != 'pull_request' && (github.ref_name == 'develop' || github.ref_name == 'release')
+    runs-on: ubuntu-latest
+    env:
+      PACKAGE: ${{ needs.version.outputs.package }}
+      VERSION: ${{ needs.version.outputs.version }}
+      GIT_TAG: ${{ needs.version.outputs.git-tag }}
+      CUSTOM_REGISTRY: ${{ secrets.CUSTOM_REGISTRY }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Compute image tags
+        id: tags
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          repos=("ghcr.io/$owner/$PACKAGE")
+          if [ -n "$CUSTOM_REGISTRY" ]; then repos+=("$CUSTOM_REGISTRY/$owner/$PACKAGE"); fi
+          if [ "$GITHUB_REF_NAME" = "release" ]; then
+            versions=("$VERSION" "latest")
+          else
+            versions=("$VERSION-dev.$GITHUB_RUN_NUMBER-${GITHUB_SHA::7}" "dev")
+          fi
+          {
+            echo "list<<EOF"
+            for r in "${repos[@]}"; do for v in "${versions[@]}"; do echo "$r:$v"; done; done
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/login-action@v3
+        if: env.CUSTOM_REGISTRY != ''
+        with:
+          registry: ${{ secrets.CUSTOM_REGISTRY }}
+          username: ${{ secrets.CUSTOM_REGISTRY_USERNAME }}
+          password: ${{ secrets.CUSTOM_REGISTRY_PASSWORD }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          build-args: PACKAGE=${{ env.PACKAGE }}
+          push: true
+          tags: ${{ steps.tags.outputs.list }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+      - name: Tag and GitHub Release
+        if: github.ref_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SERVER: ${{ inputs.server }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "$GIT_TAG" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$GIT_TAG"
+          # Release notes: this version's section of the server's CHANGELOG.md.
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; if (index($0, "[" v "]") || $2 == v) { found=1; next } }
+            found { print }
+          ' "servers/$SERVER/CHANGELOG.md" > notes.md || true
+          [ -s notes.md ] || echo "Release $GIT_TAG" > notes.md
+          if gh release view "$GIT_TAG" >/dev/null 2>&1; then
+            gh release edit "$GIT_TAG" --title "$GIT_TAG" --notes-file notes.md
+          else
+            gh release create "$GIT_TAG" --title "$GIT_TAG" --notes-file notes.md --verify-tag
+          fi

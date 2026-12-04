@@ -1,0 +1,39 @@
+# Copy to .github/workflows/<server>.yml and replace every <server> with the folder name under servers/.
+name: <server>
+
+on:
+  pull_request:
+    branches: [develop, release]
+    paths:
+      - servers/<server>/**
+      - libs/core/**
+      - docker/**
+      - .github/actions/checks/**
+      - .github/workflows/_server.yml
+      - .github/workflows/<server>.yml
+  push:
+    branches: [develop, release]
+    paths:
+      - servers/<server>/**
+      - libs/core/**
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "On release: re-publish even if this version is already released (moves the git tag, overwrites the image)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: <server>-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pipeline:
+    uses: ./.github/workflows/_server.yml
+    with:
+      server: <server>
+      force: ${{ inputs.force == true }}
+    secrets: inherit
+    permissions:
+      contents: write
+      packages: write

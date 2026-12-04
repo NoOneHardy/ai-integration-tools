@@ -1,0 +1,25 @@
+# Repo-wide gate. Always runs, so it can be the required status check on protected branches.
+# Server tests against real Upstream Services run in each server's own workflow.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, release]
+  push:
+    branches: [develop, release]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Lockfile is up to date
+        run: uv lock --check
+      - uses: ./.github/actions/checks
+        with:
+          paths: libs servers
+          test-paths: libs

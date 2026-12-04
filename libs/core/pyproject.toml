@@ -1,0 +1,10 @@
+[project]
+name = "aitools-core"
+version = "0.0.0"  # internal, never released on its own
+description = "Core: shared code for every MCP Server in this repo."
+requires-python = ">=3.14"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.9,<0.13"]
+build-backend = "uv_build"

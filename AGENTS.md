@@ -50,7 +50,8 @@ Add a dependency to the package that uses it (`uv add --package <name>-mcp <dep>
 2. All work starts from a GitHub issue, created as described in `docs/agents/issue-tracker.md`. Commit with the `commit` skill (Claude Code). Other agents follow its format: `<gitmoji> <imperative lowercase subject> (#<issue>)`, one line, no body or trailers.
 3. Branch from `develop` as `<type>/<issue>-<slug>` (e.g. `feat/12-caldav-list-events`) and open a PR into `develop`. Only finished work lands on `develop`.
 4. In every PR that changes `servers/<name>/` or `libs/core/`, raise the version of each affected server (a Core change affects every server) and add an entry to its `CHANGELOG.md`.
-5. A PR from `develop` into `release` publishes Releases. There is no `main` branch.
+5. After a PR is merged, check out `develop` and pull it, so the local copy has the merged state. Then delete the branches (local and remote) and worktrees created for that change.
+6. A PR from `develop` into `release` publishes Releases. There is no `main` branch.
 
 ## CI/CD
 

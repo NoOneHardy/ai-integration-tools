@@ -1,0 +1,3 @@
+# One `release` branch, independently versioned MCP Servers
+
+There is no `main` branch. `develop` holds finished but unreleased work, which is published as Dev Builds. `release` holds the state of every MCP Server's latest Release. Each MCP Server has its own version in its own `pyproject.toml` and is released on its own (git tag `<server>-v<version>`). Merging `develop` into `release` can therefore carry several servers at once. To keep that safe, only finished features may land on `develop`, and CI fails any server whose files or Core changed while its version stayed at an already released number. We rejected per-server release branches because they multiply long-lived branches in a one-person repo.

@@ -47,7 +47,7 @@ Add a dependency to the package that uses it (`uv add --package <name>-mcp <dep>
 ## Workflow
 
 1. Design sessions end at a shared understanding. `/to-spec` creates the GitHub issues and `/implement` does the implementation. The user runs both.
-2. All work starts from a GitHub issue. Claude Code: create issues with the `github-issue` skill and commits with the `commit` skill. Other agents: follow the same conventions (gitmoji, one-line lowercase subject, issue number suffix).
+2. All work starts from a GitHub issue, created as described in `docs/agents/issue-tracker.md`. Commit with the `commit` skill (Claude Code). Other agents follow its format: `<gitmoji> <imperative lowercase subject> (#<issue>)`, one line, no body or trailers.
 3. Branch from `develop` as `<type>/<issue>-<slug>` (e.g. `feat/12-caldav-list-events`) and open a PR into `develop`. Only finished work lands on `develop`.
 4. In every PR that changes `servers/<name>/` or `libs/core/`, raise the version of each affected server (a Core change affects every server) and add an entry to its `CHANGELOG.md`.
 5. A PR from `develop` into `release` publishes Releases. There is no `main` branch.
@@ -58,3 +58,17 @@ Add a dependency to the package that uses it (`uv add --package <name>-mcp <dep>
 - Every merge to `release` publishes `<version>` and `latest`, plus the git tag `<name>-v<version>` and a GitHub Release.
 - Images are pushed to `ghcr.io/<owner>/<name>-mcp`, and also to `$CUSTOM_REGISTRY` when the `CUSTOM_REGISTRY`, `CUSTOM_REGISTRY_USERNAME` and `CUSTOM_REGISTRY_PASSWORD` secrets are set.
 - The version guard fails when a server's version is already released. To overwrite a release on purpose, run the server's workflow manually on `release` with **force** ticked.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues via `gh`, with gitmoji titles and the issue type always set (Bug / Feature / Task). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The default five: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one root `GLOSSARY.md` and `docs/adr/` shared by every MCP Server. See `docs/agents/domain.md`.
